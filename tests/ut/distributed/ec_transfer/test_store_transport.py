@@ -17,7 +17,7 @@ from vllm_ascend.distributed.ec_transfer.ec_connector.mooncake.worker import Asc
 
 
 def test_mode():
-    extra = {}
+    extra: dict[str, str | bool] = {}
     config = NS(ec_transfer_config=NS(ec_connector_extra_config=extra))
     assert not store_transport(config)
     extra["transfer_mode"] = "store"

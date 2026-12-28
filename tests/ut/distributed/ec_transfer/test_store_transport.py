@@ -4,13 +4,15 @@ from unittest.mock import MagicMock
 
 import pytest
 import torch
-from vllm.distributed.ec_transfer.ec_connector.mooncake_store_embedding.data import make_embedding_key
 
 from vllm_ascend.distributed.ec_transfer.ec_connector.mooncake.scheduler import (
     AscendECMooncakeScheduler,
     store_transport,
 )
-from vllm_ascend.distributed.ec_transfer.ec_connector.mooncake.store_backend import AscendDeferredStoreBackend
+from vllm_ascend.distributed.ec_transfer.ec_connector.mooncake.store_backend import (
+    AscendDeferredStoreBackend,
+    make_embedding_key,
+)
 from vllm_ascend.distributed.ec_transfer.ec_connector.mooncake.worker import AscendECMooncakeWorker
 
 

@@ -53,7 +53,6 @@ from vllm_ascend.distributed.ec_transfer.ec_connector.mooncake.async_store_get i
     AscendECMooncakeWorkerMetadata,
     AsyncStoreGetExecutor,
 )
-from vllm_ascend.distributed.ec_transfer.ec_connector.mooncake.lazy_control import init_with_lazy_control
 from vllm_ascend.distributed.ec_transfer.ec_connector.mooncake.memory import (
     AscendConsumerMemoryPool,
     AscendContiguousAllocator,
@@ -171,7 +170,7 @@ class AscendECMooncakeWorker(ECMooncakeWorker):
         # dispatcher waits on _push_ready; no producer work is published until
         # this constructor returns. Reuse control/lifecycle initialization and
         # replace device objects before services, registration or native I/O.
-        init_with_lazy_control(super().__init__, vllm_config)
+        super().__init__(vllm_config)
         self._output_store: AscendDeferredStoreBackend | None = None
         self._buffer_device = config.buffer_device
         self._transfer = AscendMooncakeTransfer(get_ip(), device_index)

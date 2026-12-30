@@ -291,10 +291,7 @@ class AscendDeferredStoreBackend(MooncakeEmbeddingStoreBackend):
             return False
         _, ref_count = self._pending_storages.get(storage_ptr, (storage, 0))
         budget_bytes = 0 if ref_count else storage.nbytes()
-        if (
-            len(self._pending) >= self.max_pending_items
-            or self._pending_bytes + budget_bytes > self.max_pending_bytes
-        ):
+        if len(self._pending) >= self.max_pending_items or self._pending_bytes + budget_bytes > self.max_pending_bytes:
             return False
         save = _DeferredSave(
             identifier=identifier,

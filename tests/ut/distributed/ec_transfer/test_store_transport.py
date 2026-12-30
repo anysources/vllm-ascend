@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from types import SimpleNamespace as NS
 from unittest.mock import MagicMock
 
 import pytest
 import torch
 
+from vllm_ascend.distributed.ec_transfer.ec_connector.mooncake import store_backend
 from vllm_ascend.distributed.ec_transfer.ec_connector.mooncake.scheduler import (
     AscendECMooncakeScheduler,
     store_transport,
@@ -100,3 +103,71 @@ def test_invalid_store_timeout(value):
 @pytest.mark.parametrize("value", [10, 0.001])
 def test_valid_store_timeout(value):
     assert AscendECMooncakeWorker._validate_store_timeout(value) == value
+
+
+@pytest.mark.parametrize("items,budget", [(1, 1024), (2, 32)])
+def test_publish_waits_for_capacity(monkeypatch, items, budget):
+    client = MagicMock()
+    client.exists.return_value = False
+    release, waiting = Event(), Event()
+    original_wait = store_backend.wait
+
+    def put(key, tensor):
+        if key == make_embedding_key("ns", "a"):
+            assert release.wait(10)
+
+    def observe_wait(*args, **kwargs):
+        waiting.set()
+        return original_wait(*args, **kwargs)
+
+    client.put_tensor.side_effect = put
+    monkeypatch.setattr(store_backend, "wait", observe_wait)
+    backend = AscendDeferredStoreBackend(client, "ns", max_pending_items=items, max_pending_bytes=budget)
+    first, second = torch.ones(8), torch.zeros(8)
+    try:
+        backend.publish("a", first)
+        backend.publish("a", first)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(backend.publish, "b", second)
+            try:
+                assert waiting.wait(5)
+                assert not future.done()
+                assert backend._pending_lock.acquire(timeout=1)
+                try:
+                    assert list(backend._pending) == ["a"]
+                    assert backend._pending_bytes == 32
+                finally:
+                    backend._pending_lock.release()
+            finally:
+                release.set()
+            future.result(timeout=5)
+    finally:
+        release.set()
+        backend.shutdown()
+    assert [call.args[0] for call in client.put_tensor.call_args_list] == [
+        make_embedding_key("ns", key) for key in ("a", "b")
+    ]
+    assert backend._pending_bytes == 0
+
+
+def test_publish_rejects_oversized_storage():
+    backend = AscendDeferredStoreBackend(MagicMock(), "ns", max_pending_items=1, max_pending_bytes=16)
+    try:
+        with pytest.raises(store_backend.EmbeddingStoreError, match="exceeds pending budget"):
+            backend.publish("a", torch.ones(8)[:1])
+    finally:
+        backend.shutdown()
+
+
+def test_required_put_error_reaches_publisher():
+    client = MagicMock()
+    client.exists.return_value = False
+    client.put_tensor.side_effect = OSError("PUT failed")
+    backend = AscendDeferredStoreBackend(client, "ns", max_pending_items=1, max_pending_bytes=1024)
+    try:
+        backend.publish("a", torch.ones(8))
+        with pytest.raises(OSError, match="PUT failed"):
+            backend.publish("b", torch.zeros(8))
+    finally:
+        backend.shutdown()
+    client.put_tensor.assert_called_once()
